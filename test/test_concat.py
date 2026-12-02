@@ -1,5 +1,6 @@
 import shutil
 import io
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,38 @@ from PIL import Image
 from bookvox.core import create_index_file, create_m4b, main
 
 BOOK_BYTES = b'not really an epub, but it must survive'
+
+
+class CapturedChildStderr:
+    """Capture bytes a child process writes to the inherited stderr fd.
+
+    The ffmpeg calls in bookvox.core run without capture, so they inherit
+    our stderr; redirecting sys.stderr would not catch them. Swap the
+    underlying file descriptor instead.
+    """
+
+    def __enter__(self):
+        self._read_fd, write_fd = os.pipe()
+        self._saved_fd = os.dup(2)
+        os.dup2(write_fd, 2)
+        os.close(write_fd)
+        self._chunks = []
+        return self
+
+    def __exit__(self, *exc):
+        os.dup2(self._saved_fd, 2)
+        os.close(self._saved_fd)
+        while True:
+            chunk = os.read(self._read_fd, 65536)
+            if not chunk:
+                break
+            self._chunks.append(chunk)
+        os.close(self._read_fd)
+        return False
+
+    @property
+    def data(self):
+        return b''.join(self._chunks)
 
 
 @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not installed')
@@ -49,6 +82,23 @@ class CreateM4bFilenamesTest(unittest.TestCase):
         # A corrupt cover makes the second ffmpeg call fail after the first one has succeeded.
         with self.assertRaises(RuntimeError):
             create_m4b(chapters, book.name, b'this is not an image', str(self.tmp))
+
+    def test_successful_conversion_prints_no_ffmpeg_banner(self):
+        book, chapters = self.make_book_and_chapters('Book.epub', ['a.wav', 'b.wav'])
+        with CapturedChildStderr() as captured:
+            create_m4b(chapters, book.name, b'', str(self.tmp))
+        self.assertNotIn(b'ffmpeg version', captured.data)
+        self.assertNotIn(b'built with', captured.data)
+        self.assertGreater((self.tmp / 'Book.m4b').stat().st_size, 0)
+
+    def test_failed_conversion_still_shows_ffmpeg_errors_without_banner(self):
+        book, chapters = self.make_book_and_chapters('Book.epub', ['a.wav', 'b.wav'])
+        # A corrupt cover makes the second ffmpeg call fail after the first one has succeeded.
+        with CapturedChildStderr() as captured:
+            with self.assertRaises(RuntimeError):
+                create_m4b(chapters, book.name, b'this is not an image', str(self.tmp))
+        self.assertNotIn(b'ffmpeg version', captured.data)
+        self.assertIn(b'Invalid data found when processing input', captured.data)
 
     def test_export_preserves_unrelated_files(self):
         book, chapters = self.make_book_and_chapters('Book.epub', ['a.wav', 'b.wav'])
