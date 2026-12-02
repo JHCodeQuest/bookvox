@@ -358,7 +358,7 @@ def concat_wavs_with_ffmpeg(chapter_files, output_folder, filename):
     concat_file_path = Path(output_folder) / f'{Path(filename).stem}.tmp.mp4'
     # Use ffmpeg's built-in AAC encoder: libfdk_aac is non-free and missing from most ffmpeg builds.
     proc = subprocess.run([
-        'ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', wav_list_txt,
+        'ffmpeg', '-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', wav_list_txt,
         '-c:a', 'aac',
         '-b:a', '192k',
         concat_file_path])
@@ -399,6 +399,7 @@ def create_m4b(chapter_files, filename, cover_image, output_folder, chapters_txt
 
         proc = subprocess.run([
             'ffmpeg',
+            '-hide_banner',  # Keep ffmpeg's build banner out of the terminal; errors still go to stderr
             '-y',  # Overwrite output
 
             '-i', f'{concat_file_path}',  # Input audio
