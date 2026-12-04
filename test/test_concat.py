@@ -9,9 +9,23 @@ import numpy as np
 import soundfile
 from PIL import Image
 
-from bookvox.core import create_index_file, create_m4b, main
+from unittest.mock import MagicMock
+
+from bookvox.core import concat_wavs_with_ffmpeg, create_index_file, create_m4b, main
 
 BOOK_BYTES = b'not really an epub, but it must survive'
+
+
+class FfmpegBannerTest(unittest.TestCase):
+    def test_ffmpeg_calls_hide_the_build_banner(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        chapters = [tmp / 'a.wav', tmp / 'b.wav']
+        with patch('bookvox.core.subprocess.run', return_value=MagicMock(returncode=0)) as run:
+            concat_wavs_with_ffmpeg(chapters, tmp, 'Book.epub')
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[0], 'ffmpeg')
+        self.assertEqual(argv[1], '-hide_banner')
 
 
 @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not installed')
